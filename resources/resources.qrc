@@ -1,0 +1,18 @@
+<RCC>
+    <qresource prefix="/branding">
+        <file>vision-logo-64.png</file>
+        <file>toggle-off.svg</file>
+        <file>toggle-on.svg</file>
+        <file>toggle-disabled.svg</file>
+        <file>toggle-disabled-off.svg</file>
+        <file>chevron-down.svg</file>
+        <file>chevron-up.svg</file>
+    </qresource>
+    <!-- 帮助手册：Markdown 源文件位于 src/docs，嵌入后可在关于页用内置窗口打开。
+         runtime/docs 下另放一份明文副本，供不启动程序时直接阅读。 -->
+    <qresource prefix="/docs">
+        <file alias="user_guide.md">../docs/user_guide.md</file>
+        <file alias="maintainer_guide.md">../docs/maintainer_guide.md</file>
+        <file alias="changelog.md">../docs/changelog.md</file>
+    </qresource>
+</RCC>
