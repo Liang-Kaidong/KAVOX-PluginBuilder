@@ -10,6 +10,10 @@ KAVOX PluginBuilder 是一款面向 Windows 和 Qt 6 的自定义控件插件构
 
 当前版本：**1.1.1**
 
+## 界面预览
+
+![KAVOX PluginBuilder 构建插件界面](screenshots/c337d63419efe0688f9a668a34e5f3c5.png)
+
 ## 主要功能
 
 - 自动扫描本机可用的 Qt 6 MSVC 和 MinGW 套件。
