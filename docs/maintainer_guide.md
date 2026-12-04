@@ -1,8 +1,8 @@
 # KAVOX PluginBuilder 维护手册
 
-本手册面向后续维护本工具的开发者或 AI 助手。阅读后应能理解代码结构、构建流水线、关键不变量和本项目的硬性约定，并知道如何安全地修改、编译和验证。
+本手册面向后续维护本工具的开发者。阅读后应能理解代码结构、构建流水线、关键不变量和本项目的硬性约定，并知道如何安全地修改、编译和验证。
 
-源码位置：`D:\Projects\QT Project\KAVOXPluginBuilder\`，交付目录：`runtime\`。
+源码位置：`D:\Projects\Qt_Projects\KAVOXPluginBuilder\sources\`，交付目录：`runtime\`。
 
 ---
 
@@ -17,8 +17,8 @@
 | 删除 | 所有删除插件、清理目录的操作，在界面上必须先弹窗确认 |
 | 无界面模式 | `headlessMode == true` 时不得弹出任何 `QMessageBox`，错误只写日志并通过 `headlessResult` 返回非零 |
 | 不要改的设计 | 三 DLL 架构（Designer / Release / Debug）、头文件必须自带导出宏的判断逻辑、接入模板为 TXT 而非 .pri。这些是产品负责人明确决定的，不要“优化”掉 |
-| 数字签名 | 签名相关函数（`signArguments`、`defaultSignTool`）是预留接口，故意未接入流程，不要接通也不要删除 |
-| 控件源码 | 控件源码必须保持纯洁，工具不能要求用户为设计器添加任何代码 |
+| 数字签名 | 当前不支持；界面开关禁用，`--sign` 返回错误。未调用的私有签名函数和不可达签名状态已移除 |
+| 控件源码 | 工具不能要求用户为设计器添加任何代码 |
 
 ---
 
@@ -27,8 +27,8 @@
 本工具使用 Qt 6.12.1 MinGW 编译（即使它生成的插件默认是 MSVC 的）：
 
 ```bash
-cd src
-export PATH="/c/Qt6/Tools/mingw1510_64/bin:/c/Qt6/6.12.1/mingw_64/bin:$PATH"
+cd sources
+export PATH="/d/Qt6/Tools/mingw1510_64/bin:/d/Qt6/6.12.1/mingw_64/bin:$PATH"
 qmake KAVOXPluginBuilder.pro -o Makefile
 mingw32-make -f Makefile.Release -j8
 cp release/KAVOXPluginBuilder.exe ../runtime/
@@ -40,16 +40,16 @@ cp release/KAVOXPluginBuilder.exe ../runtime/
 
 | 用途 | 位置 |
 |---|---|
-| Qt（MinGW 与 MSVC 2022 两个套件） | `C:\Qt6\6.12.1\` |
-| jom | `C:\Qt6\Tools\QtCreator\bin\jom\jom.exe` |
-| 便携 MSVC 14.51 + Windows SDK | `D:\Development\MSVC\`（二级目录，`allMsvcRoots()` 目前探测不到，需手动指定） |
+| Qt（MinGW 与 MSVC 2022 两个套件） | `D:\Qt6\6.12.1\` |
+| jom | `D:\Qt6\Tools\QtCreator\bin\jom\jom.exe` |
+| 便携 MSVC 14.51 + Windows SDK | `D:\Development\Environment\MSVC\`（二级目录，`allMsvcRoots()` 目前探测不到，需手动指定） |
 
 ---
 
 ## 3. 源码结构
 
 ```
-src/
+sources/
 ├─ KAVOXPluginBuilder.pro
 ├─ docs/
 │  ├─ user_guide.md          用户手册（嵌入资源，关于页可打开）
@@ -58,7 +58,7 @@ src/
 ├─ resources/resources.qrc   图标、开关样式、手册
 └─ src/
    ├─ main.cpp               入口、命令行解析、无界面模式
-   ├─ mainwindow.h/.cpp      全部核心逻辑（约 3200 行）
+   ├─ mainwindow.h/.cpp      全部核心逻辑
    ├─ windowchrome.h/.cpp    自绘标题栏的拖动、缩放、最大化
    ├─ navigationrailcontroller.h/.cpp   左侧导航栏动画
    └─ buildoverlay.h/.cpp    构建中的遮罩与阶段文字
@@ -81,11 +81,11 @@ struct QtKit {              // 一个可用套件
     QString msvcInclude, msvcLib, msvcPath;   // MSVC 环境变量内容
 };
 
-enum class BuildStep { Idle, Qmake, Mocables, Make, Sign };
+enum class BuildStep { Idle, Qmake, Mocables, Make };
 
 struct BuildJob {           // 队列中的一个 qmake 工程
     QString project;        // .pro 路径
-    QString workDir;        // 独立工作目录
+    QString workDirectory;        // 独立工作目录
     bool isPlugin;
 };
 ```
@@ -110,8 +110,8 @@ struct BuildJob {           // 队列中的一个 qmake 工程
 ```
 buildAndInstall()                      前置检查（路径无中文、套件、头文件、类名）
   └─ generateUniversalProjects(kit)    生成全部工程到 temp/<name>_<stamp>/
-       ├─ appendLibraryJob(false)      lib_release/  → xxx.pro, library.rc
-       ├─ appendLibraryJob(true)       lib_debug/    → xxx_debug.pro, library.rc
+       ├─ appendLibraryJob(false)      lib_release/  → xxx.pro, runtime.rc
+       ├─ appendLibraryJob(true)       lib_debug/    → xxx_debug.pro, runtime.rc
        └─ generatePluginProject()      plugin/       → designer_plugin.pro, plugin.cpp, plugin.json, plugin.rc
              每个工程都通过 stageSourceFiles() 把源码复制到自己的子目录
   └─ startNextBuildJob()               对每个 BuildJob 依次执行：
@@ -134,7 +134,7 @@ qmake 的 `debug_and_release` 在 EXE 位于 `release` 目录时会重写绝对 
 
 ### MSVC 环境
 
-qmake 在 MSVC 套件下需要 `QMAKE_MSC_VER`，且只认命令行参数，因此在 `generateUniversalProjects()` 中由 MSVC 路径推算（`14.xx → 1900+xx`）并通过 `qmakeMscVerArg` 传入。`startProcess()` 为子进程注入 `INCLUDE` / `LIB` / `PATH`，来源是 `detectMsvcToolchain()` 的探测结果。探测只在 `scanKits()` 和 `buildAndInstall()` 的兜底分支执行。
+qmake 在 MSVC 套件下需要 `QMAKE_MSC_VER`，且只认命令行参数，因此在 `generateUniversalProjects()` 中由 MSVC 路径推算（`14.xx → 1900+xx`）并通过 `-early` 和 `qmakeCompilerVersionArgument` 在 default_pre.prf 之前传入。`startProcess()` 为子进程注入 `INCLUDE` / `LIB` / `PATH`，来源是 `detectMsvcToolchain()` 的探测结果。探测只在 `scanKits()` 和 `buildAndInstall()` 的构建前检查分支执行。
 
 ### 版本资源
 
@@ -148,7 +148,7 @@ qmake 在 MSVC 套件下需要 `QMAKE_MSC_VER`，且只认命令行参数，因�
 |---|---|
 | `libraryBaseName` 在构建开始后只读 | 早期通过临时修改 `dllNameEdit` 生成插件，导致 `DESTDIR` 不一致、收尾找不到 DLL |
 | `buildDirectory` 只在 `generateUniversalProjects()` 分配 | 早期未初始化即在当前目录创建 `lib/`、`Makefile` 等垃圾文件 |
-| 每个工程使用独立 `workDir` | Makefile 与 obj 互相覆盖 |
+| 每个工程使用独立 `workDirectory` | Makefile 与 obj 互相覆盖 |
 | 输出目录按 `<name>/<qt_ver_compiler_spec>` 隔离并在构建前清空 | 切换工具链后旧 `.lib` 混入新 SDK |
 | `generatePluginProject()` 内不得修改 `buildDirectory` | 同第一条 |
 | 路径含非 ASCII 时拒绝编译 | qmake/Makefile 按本地代码页写出乱码路径，编译链接失败 |
@@ -167,7 +167,7 @@ qmake 在 MSVC 套件下需要 `QMAKE_MSC_VER`，且只认命令行参数，因�
 - `detectExportDefine()`：识别 `#if defined(XXX_LIBRARY) ... Q_DECL_EXPORT`，或 `XXX_EXPORT` → 推断 `XXX_LIBRARY`。**识别失败必须报错**，不允许自动注入宏（控件源码自带导出宏是项目约定）。
 - `refreshContainerDetection()`：在头文件中查找容器方法名，八个接口齐全才自动勾选容器。生成代码时按 `addTab` / `insertTab` / `removeWidget` 等具体名字生成正确参数的调用。
 
-测试用控件源码位于 `D:\Projects\QT Project\PluginSource\fluenttabview\`（带 `FLUENTTABVIEW_EXPORT`）。
+测试用控件源码位于 `D:\Projects\Qt_Projects\PluginSource\fluenttabview\`（带 `FLUENTTABVIEW_EXPORT`）。
 `D:\Projects\QT Project\fluenttabview\` 是**无导出宏的旧副本**，不要用它测试。
 
 ---
@@ -193,7 +193,7 @@ qmake 在 MSVC 套件下需要 `QMAKE_MSC_VER`，且只认命令行参数，因�
 2. `main.cpp` 的 `setApplicationVersion()`（关于页与 SDK 的编译器版本都读取它）
 3. `docs/changelog.md`：在顶部追加新版本段落。关于页的更新日志用 `QTextBrowser::setMarkdown()` 直接读取嵌入资源 `:/docs/changelog.md`，**不要在 `createUi()` 里写死文本**
 
-`docs/` 下的 Markdown 文件都通过 `resources.qrc` 的 `/docs` 前缀嵌入，`runtime/docs/` 保留明文副本，更新时两处同步。
+`docs/` 下的 Markdown 文件都通过 `resources.qrc` 的 `/docs` 前缀嵌入，`../runtime/docs/` 保留明文副本，更新时两处同步。
 
 ---
 
@@ -205,9 +205,9 @@ qmake 在 MSVC 套件下需要 `QMAKE_MSC_VER`，且只认命令行参数，因�
 ```bash
 cd runtime
 ./KAVOXPluginBuilder.exe --headless \
-  --header "D:/Projects/QT Project/PluginSource/fluenttabview/fluenttabview.h" \
-  --sources "D:/Projects/QT Project/PluginSource/fluenttabview/fluenttabview.cpp" \
-  --msvc-root "D:/Development/MSVC" \
+  --header "D:/Projects/Qt_Projects/PluginSource/fluenttabview/fluenttabview.h" \
+  --sources "D:/Projects/Qt_Projects/PluginSource/fluenttabview/fluenttabview.cpp" \
+  --msvc-root "D:/Development/Environment/MSVC" \
   --author "test" --plugin-version 9.9.9 --no-install
 ```
 
@@ -235,7 +235,7 @@ dumpbin /dependents fluenttabview.dll | grep -i designer              # 应无�
 
 ## 11. 已知限制与待办
 
-- MSVC 自动探测只扫描盘符根目录下的 `MSVC*`，二级目录（如 `D:\Development\MSVC`）需手动指定。若要改进，在 `allMsvcRoots()` 中增加一层子目录枚举即可，注意不要递归扫描整盘。
+- MSVC 自动探测只扫描盘符根目录下的 `MSVC*`，二级目录（如 `D:\Development\Environment\MSVC`）需手动指定。若要改进，在 `allMsvcRoots()` 中增加一层子目录枚举即可，注意不要递归扫描整盘。
 - 数字签名未实现。
 - `scanKits()` 在无界面模式下会被构造函数和 `runHeadless()` 各调用一次，日志中会出现两遍套件列表，功能无影响。
 - 多目录源码只镜像“主头文件所在目录树”内的头文件；位于其外的实现文件放入 `external/<序号>/`。
@@ -245,4 +245,19 @@ dumpbin /dependents fluenttabview.dll | grep -i designer              # 应无�
 
 ## 12. 修改手册
 
-两份手册位于 `src/docs/`，通过 `resources.qrc` 的 `/docs` 前缀嵌入 EXE，关于页用内置窗口打开。修改后需要重新编译才会生效。`runtime/docs/` 下另有一份明文副本，供不启动程序时直接阅读，更新文档时请一并复制。
+两份手册位于 `sources/docs/`，通过 `resources.qrc` 的 `/docs` 前缀嵌入 EXE，关于页用内置窗口打开。修改后需要重新编译才会生效。`runtime/docs/` 下另有一份明文副本，供不启动程序时直接阅读，更新文档时请一并复制。
+
+## 13. 1.1.2 界面和 SDK 维护说明
+
+- 文件系统路径在选择、自动识别、命令行赋值和手动编辑结束时调用 `QDir::toNativeSeparators`；不要改变 C++ include 路径或 qmake 路径。
+- 构建页底部五个按钮默认可点击。`setBusy()` 只在构建期间禁止操作；目录和外部程序入口自行检查前提并说明缺失项。
+- 普通按钮不使用蓝色焦点边框。`NoFocusRectStyle` 在 `main.cpp` 中拦截 `PE_FrameFocusRect`，键盘 Tab 导航和原有按钮外观保持不变。主按钮的蓝色填充保留，边框透明。
+- MSVC 工具卡片的路径输入框与浏览按钮使用独立 `QHBoxLayout`，间距设为 10px。
+- SDK 模板按控件基名隔离 SDK 根目录变量，在各自 `CONFIG` 段内设置 `FLUENT_RUNTIME_DLLS`，随后用 `for` 循环追加 `QMAKE_POST_LINK`。每份模板都会生成自己的复制命令，多份模板追加到同一 `.pro` 时不会互相覆盖。C++ 字符串中的 `\\n\\t` 输出为 qmake 的 `\n\t`，不能再多转义一层。路径转换后进行 shell 引号转义。
+- 模板在 `DESTDIR` 配置之后追加；未配置时使用 `OUT_PWD/debug/` 或 `OUT_PWD/release/`。
+- 运行库资源脚本改为 `runtime.rc`，避免 MinGW qmake 把以 `lib` 开头的 `library_res.o` 当作链接库名称。
+- 两个真实控件必须在同一个消费方工程验证 Debug、Release，检查两个 DLL 均复制到程序目录，并验证带空格的 SDK 和输出目录。
+
+## 14. 代码风格核对
+
+按照项目提供的《代码风格指南》核对命名、控制流、注释、清理、格式、封装、示例和版权八项。通用公开接口保留；删除候选只包含私有实现。使用完整描述性名称、显式比较和 if/else，头文件使用 include guard。中文注释使用半角标点，保留原许可证与版权说明，并在代码开头补齐 Author 和 Copyright 两行。生成的插件包装代码和 qmake 工程同样遵守这些规则。变更后重新编译本体和生成代码。

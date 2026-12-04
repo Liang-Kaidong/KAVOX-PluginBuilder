@@ -1,3 +1,5 @@
+// Author: Kaydon
+// Copyright (c) 2026 Kaydon.
 /*
  * KAVOX PluginBuilder
  * Copyright (c) 2026 Kaydon
@@ -58,7 +60,10 @@ void BuildOverlay::finish()
     hide();
 }
 
-void BuildOverlay::setStage(const QString &text) { stage->setText(text); }
+void BuildOverlay::setStage(const QString &text)
+{
+    stage->setText(text);
+}
 
 void BuildOverlay::resizeEvent(QResizeEvent *)
 {
@@ -67,35 +72,39 @@ void BuildOverlay::resizeEvent(QResizeEvent *)
 
 void BuildOverlay::paintEvent(QPaintEvent *)
 {
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.fillRect(rect(), QColor(243, 243, 243, 130));
-    p.setPen(QPen(QColor("#dddddd"), 1));
-    p.setBrush(QColor("#fbfbfb"));
-    p.drawRoundedRect(panel->geometry(), 8, 8);
-    // 通过无兄弟控件的透明区域在面板之上绘制动画。
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.fillRect(rect(), QColor(243, 243, 243, 130));
+    painter.setPen(QPen(QColor("#dddddd"), 1));
+    painter.setBrush(QColor("#fbfbfb"));
+    painter.drawRoundedRect(panel->geometry(), 8, 8);
+    // 通过无兄弟控件的透明区域在面板之上绘制动画
     const QPoint origin = panel->pos() + QPoint(180, 82);
-    p.translate(origin);
+    painter.translate(origin);
     const double phase = (elapsed.elapsed() % 900) / 900.0;
-    const double angle = phase < .65 ? -48.0 * qSin(phase / .65 * M_PI_2)
-                                     : -48.0 * (1.0 - (phase - .65) / .35);
-    p.setPen(QPen(QColor("#526170"), 3, Qt::SolidLine, Qt::RoundCap));
-    p.drawLine(-45, 20, 45, 20);
-    p.drawLine(15, 20, 15, 9);
-    p.drawLine(10, 8, 20, 8);
-    p.save();
-    p.translate(-18, 5);
-    p.rotate(angle);
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor("#b87941"));
-    p.drawRoundedRect(QRectF(-4, -3, 40, 9), 3, 3);
-    p.setBrush(QColor("#34465c"));
-    p.drawRoundedRect(QRectF(28, -14, 16, 29), 3, 3);
-    p.restore();
+    double angle;
+    if (phase < .65) {
+        angle = -48.0 * qSin(phase / .65 * M_PI_2);
+    } else {
+        angle = -48.0 * (1.0 - (phase - .65) / .35);
+    }
+    painter.setPen(QPen(QColor("#526170"), 3, Qt::SolidLine, Qt::RoundCap));
+    painter.drawLine(-45, 20, 45, 20);
+    painter.drawLine(15, 20, 15, 9);
+    painter.drawLine(10, 8, 20, 8);
+    painter.save();
+    painter.translate(-18, 5);
+    painter.rotate(angle);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor("#b87941"));
+    painter.drawRoundedRect(QRectF(-4, -3, 40, 9), 3, 3);
+    painter.setBrush(QColor("#34465c"));
+    painter.drawRoundedRect(QRectF(28, -14, 16, 29), 3, 3);
+    painter.restore();
     if (phase > .9) {
-        p.setPen(QPen(QColor("#0064b1"), 2, Qt::SolidLine, Qt::RoundCap));
-        p.drawLine(27, -11, 31, -18);
-        p.drawLine(37, -2, 45, -4);
-        p.drawLine(4, -8, 0, -14);
+        painter.setPen(QPen(QColor("#0064b1"), 2, Qt::SolidLine, Qt::RoundCap));
+        painter.drawLine(27, -11, 31, -18);
+        painter.drawLine(37, -2, 45, -4);
+        painter.drawLine(4, -8, 0, -14);
     }
 }

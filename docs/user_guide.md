@@ -2,7 +2,7 @@
 
 KAVOX PluginBuilder 用于把一个用 Qt Widgets 编写的自定义控件，一键编译成可被 Qt Designer / Qt Creator 设计器加载的插件 DLL，并同时生成可供其他项目直接链接的运行库与接入包（SDK）。
 
-控件源码本身保持纯洁：不需要为设计器添加任何代码，插件包装、构建工程、版本资源、接入模板全部由本工具生成。
+控件源码不需要为设计器添加任何代码，插件包装、构建工程、版本资源、接入模板全部由本工具生成。
 
 ---
 
@@ -76,9 +76,11 @@ MSVC 套件生成 `xxx.lib` / `xxxd.lib` 导入库；MinGW 套件生成 `libxxx.
 | 版权 | 空 | LegalCopyright |
 | 作者署名 | 空（SDK 中记为 Not specified） | CompanyName 及备注 |
 
-数字签名区域为预留功能，当前版本未实现。
+数字签名尚未支持，开关不可用；命令行传入 `--sign` 会明确报错，不会生成未签名产物后报告成功。
 
 **底部按钮**
+
+五个按钮启动时均可点击。未选择套件或缺少输入时，点击后显示具体说明；构建期间暂时禁止操作，结束或失败后恢复。按钮焦点不显示蓝色描边，键盘 Tab 导航仍可使用。文件系统路径统一显示为 Windows 反斜杠，包含路径和 qmake 模板保留正斜杠。
 
 | 按钮 | 作用 |
 |---|---|
@@ -86,7 +88,7 @@ MSVC 套件生成 `xxx.lib` / `xxxd.lib` 导入库；MinGW 套件生成 `libxxx.
 | 打开 Designer | 打开**最近一次构建所用套件**的 `designer.exe`（MSVC 插件打开 MSVC 版 Designer，MinGW 同理） |
 | 打开 Qt Creator | 启动 Qt Creator |
 | 插件目录 | 打开当前套件的全部插件安装目录 |
-| 输出目录 | 打开本次构建产物所在目录 |
+| 输出目录 | 未构建时打开程序的 `output` 目录，构建后打开产物目录 |
 
 ### 3.2 套件
 
@@ -135,15 +137,16 @@ MSVC 套件生成 `xxx.lib` / `xxxd.lib` 导入库；MinGW 套件生成 `libxxx.
 
 ## 5. 在其他项目中使用控件
 
-1. 把 `sdk` 整个目录复制到你的项目中，例如 `3rdparty/xxx/`。
-2. 打开 `sdk\integration_template.txt`，把内容复制到你的 `.pro` 文件。
-3. 按实际位置修改顶部的三个目录：
+1. 把各控件的 `sdk` 内容分别放到 `components/sdk/<控件名>/`。
+2. 把各自 `integration_template.txt` 追加到使用方 `.pro`，每个控件使用独立的 SDK 根目录变量，运行库列表与复制命令写在各自配置段之后。
+3. 按实际位置修改各控件根目录，例如：
 
 ```qmake
-INCLUDEDIR = $$PWD/sdk/include
-LIBDIR     = $$PWD/sdk/lib
-BINDIR     = $$PWD/sdk/bin
+FLUENTTABVIEW_SDK = $$PWD/components/sdk/fluenttabview
+FLUENTPAGESTACK_SDK = $$PWD/components/sdk/fluentpagestack
 ```
+
+模板使用 `CONFIG(debug, debug|release)` 选择库，用 `FLUENT_RUNTIME_DLLS` 指定当前配置下的运行 DLL，并在配置段之后用 `for(runtimeDll, FLUENT_RUNTIME_DLLS)` 追加复制命令。每追加一份模板都会生成对应的一条复制命令；路径使用 `shell_path` 和 `shell_quote`，命令之间使用 `$$escape_expand(\n\t)` 分隔。模板应放在 `DESTDIR` 设置之后；设置了 `DESTDIR` 时复制到该目录，否则使用构建目录的 `debug` 或 `release` 子目录。
 
 4. 代码中正常包含头文件并使用：
 
@@ -158,7 +161,7 @@ auto *widget = new XxxWidget(this);
 - **不要**把控件头文件加入 `HEADERS`，DLL 已经 moc 过，重复会报 `inconsistent dll linkage`。
 - `-lxxx` 的写法同时兼容 MSVC 的 `.lib` 与 MinGW 的 `libxxx.a`。
 - 使用方的 Qt 版本、编译器、架构必须与 `build_info.txt` 中记录的一致。
-- 模板第 3 段的 `QMAKE_POST_LINK` 会把运行 DLL 复制到 EXE 目录，不需要可以删除。
+- 模板末尾的 `QMAKE_POST_LINK` 会把运行 DLL 复制到 EXE 目录，不需要可以删除。
 
 ---
 

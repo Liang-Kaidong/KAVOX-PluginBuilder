@@ -1,3 +1,5 @@
+// Author: Kaydon
+// Copyright (c) 2026 Kaydon.
 /*
  * KAVOX PluginBuilder
  * Copyright (c) 2026 Kaydon
@@ -11,16 +13,42 @@
 #include <QCommandLineParser>
 #include <QFont>
 #include <QIcon>
+#include <QProxyStyle>
 #include <QTextStream>
 #include <QVariantMap>
 
-// 解析命令行选项为无界面构建参数。
+namespace
+{
+
+// 去掉焦点矩形, 避免按钮被点击或被 Tab 聚焦后出现蓝色描边
+// 只拦截焦点框绘制, 键盘导航与控件原有的焦点策略保持不变
+class NoFocusRectStyle final : public QProxyStyle
+{
+public:
+    explicit NoFocusRectStyle(QStyle *baseStyle) : QProxyStyle(baseStyle)
+    {
+    }
+
+    void drawPrimitive(PrimitiveElement element, const QStyleOption *option, QPainter *painter,
+                       const QWidget *widget = nullptr) const override
+    {
+        if (element == PE_FrameFocusRect) {
+            return;
+        }
+        QProxyStyle::drawPrimitive(element, option, painter, widget);
+    }
+};
+
+} // namespace
+
+// 解析命令行选项为无界面构建参数
 static QVariantMap parseHeadlessOptions(const QCommandLineParser &parser)
 {
     QVariantMap options;
     const auto copyOption = [&parser, &options](const QString &name, const QString &key) {
-        if (parser.isSet(name))
+        if (parser.isSet(name) == true) {
             options.insert(key, parser.value(name));
+        }
     };
     copyOption(QStringLiteral("header"), QStringLiteral("header"));
     copyOption(QStringLiteral("sources"), QStringLiteral("sources"));
@@ -40,39 +68,46 @@ static QVariantMap parseHeadlessOptions(const QCommandLineParser &parser)
     copyOption(QStringLiteral("password"), QStringLiteral("password"));
     copyOption(QStringLiteral("signtool"), QStringLiteral("signtool"));
     copyOption(QStringLiteral("timestamp"), QStringLiteral("timestamp"));
-    if (parser.isSet(QStringLiteral("container")))
+    if (parser.isSet(QStringLiteral("container")) == true) {
         options.insert(QStringLiteral("container"), true);
-    if (parser.isSet(QStringLiteral("no-container")))
+    }
+    if (parser.isSet(QStringLiteral("no-container")) == true) {
         options.insert(QStringLiteral("container"), false);
-    if (parser.isSet(QStringLiteral("sign")))
+    }
+    if (parser.isSet(QStringLiteral("sign")) == true) {
         options.insert(QStringLiteral("sign"), true);
-    if (parser.isSet(QStringLiteral("no-install")))
+    }
+    if (parser.isSet(QStringLiteral("no-install")) == true) {
         options.insert(QStringLiteral("install"), false);
+    }
     return options;
 }
 
-int main(int argc, char *argv[])
+int main(int argumentCount, char *argumentValues[])
 {
-    QApplication app(argc, argv);
+    QApplication application(argumentCount, argumentValues);
     QApplication::setApplicationName(QStringLiteral("KAVOXPluginBuilder"));
     QApplication::setApplicationDisplayName(QStringLiteral("KAVOX PluginBuilder"));
-    QApplication::setApplicationVersion(QStringLiteral("1.1.1"));
+    QApplication::setApplicationVersion(QStringLiteral("1.1.2"));
     QApplication::setOrganizationName(QStringLiteral("KAVOX"));
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/branding/vision-logo-64.png")));
 
     QFont font(QStringLiteral("Microsoft YaHei UI"));
     font.setPixelSize(14);
-    app.setFont(font);
+    application.setFont(font);
+    // 用代理样式接管焦点框绘制, 保留系统原有的按钮外观和键盘操作
+    application.setStyle(new NoFocusRectStyle(application.style()));
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("KAVOX PluginBuilder - Qt Designer 插件构建与签名工具"));
+    parser.setApplicationDescription(QStringLiteral("KAVOX PluginBuilder - Qt Designer 插件构建工具"));
     parser.addHelpOption();
     parser.addVersionOption();
     parser.addOption({QStringLiteral("headless"), QStringLiteral("无界面构建模式")});
     parser.addOption({QStringLiteral("header"), QStringLiteral("控件头文件 .h"), QStringLiteral("path")});
     parser.addOption({QStringLiteral("sources"), QStringLiteral("源文件，分号分隔"), QStringLiteral("list")});
     parser.addOption({QStringLiteral("class"), QStringLiteral("控件类名"), QStringLiteral("name")});
-    parser.addOption({QStringLiteral("dll-name"), QStringLiteral("输出 DLL 名称（不含 .dll）"), QStringLiteral("name")});
+    parser.addOption(
+        {QStringLiteral("dll-name"), QStringLiteral("输出 DLL 名称（不含 .dll）"), QStringLiteral("name")});
     parser.addOption({QStringLiteral("group"), QStringLiteral("Designer 分组"), QStringLiteral("name")});
     parser.addOption({QStringLiteral("description"), QStringLiteral("DLL 文件说明"), QStringLiteral("text")});
     parser.addOption({QStringLiteral("plugin-version"), QStringLiteral("DLL 文件版本"), QStringLiteral("ver")});
@@ -85,32 +120,34 @@ int main(int argc, char *argv[])
     parser.addOption({QStringLiteral("msvc-root"), QStringLiteral("VS/MSVC 安装根目录"), QStringLiteral("path")});
     parser.addOption({QStringLiteral("container"), QStringLiteral("强制作为多页面容器")});
     parser.addOption({QStringLiteral("no-container"), QStringLiteral("强制不作为容器")});
-    parser.addOption({QStringLiteral("sign"), QStringLiteral("构建后对 DLL 数字签名")});
+    parser.addOption({QStringLiteral("sign"), QStringLiteral("数字签名 (当前版本不支持)")});
     parser.addOption({QStringLiteral("cert"), QStringLiteral("代码签名证书路径"), QStringLiteral("path")});
     parser.addOption({QStringLiteral("password"), QStringLiteral("证书密码"), QStringLiteral("pwd")});
     parser.addOption({QStringLiteral("signtool"), QStringLiteral("signtool.exe 路径"), QStringLiteral("path")});
     parser.addOption({QStringLiteral("timestamp"), QStringLiteral("时间戳服务器地址"), QStringLiteral("url")});
     parser.addOption({QStringLiteral("no-install"), QStringLiteral("构建后不安装")});
-    // 启动后直接打开帮助手册：user 为用户手册，maintainer 为维护手册。
-    parser.addOption({QStringLiteral("manual"), QStringLiteral("启动后打开手册：user 或 maintainer"), QStringLiteral("which")});
-    parser.process(app);
+    // 启动后直接打开帮助手册: user 为用户手册, maintainer 为维护手册
+    parser.addOption(
+        {QStringLiteral("manual"), QStringLiteral("启动后打开手册：user 或 maintainer"), QStringLiteral("which")});
+    parser.process(application);
 
-    if (parser.isSet(QStringLiteral("headless"))) {
-        QTextStream out(stdout);
-        if (!parser.isSet(QStringLiteral("header"))) {
-            out << QStringLiteral("错误：无界面模式必须提供 --header。\n");
+    if (parser.isSet(QStringLiteral("headless")) == true) {
+        QTextStream output(stdout);
+        if (parser.isSet(QStringLiteral("header")) == false) {
+            output << QStringLiteral("错误：无界面模式必须提供 --header。\n");
             return 2;
         }
         MainWindow builder;
         const int result = builder.runHeadless(parseHeadlessOptions(parser));
-        out << QStringLiteral("构建结果码：%1\n").arg(result);
+        output << QStringLiteral("构建结果码：%1\n").arg(result);
         return result;
     }
 
     MainWindow window;
     window.show();
-    // 参数值只在维护手册时为 maintainer，其余任何值都按用户手册处理。
-    if (parser.isSet(QStringLiteral("manual")))
+    // 参数值只在维护手册时为 maintainer, 其余任何值都按用户手册处理
+    if (parser.isSet(QStringLiteral("manual")) == true) {
         window.openManual(parser.value(QStringLiteral("manual")) == QStringLiteral("maintainer"));
-    return app.exec();
+    }
+    return application.exec();
 }

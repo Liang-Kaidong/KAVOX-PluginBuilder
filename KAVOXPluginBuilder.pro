@@ -18,7 +18,7 @@ QMAKE_TARGET_PRODUCT = KAVOX PluginBuilder
 QMAKE_TARGET_DESCRIPTION = Build and install Qt Designer custom widget plugins
 QMAKE_TARGET_COMPANY = Kaydon
 QMAKE_TARGET_COPYRIGHT = Copyright (c) 2026 Kaydon
-VERSION = 1.1.1
+VERSION = 1.1.2
 
 SOURCES += \
     src/main.cpp \
