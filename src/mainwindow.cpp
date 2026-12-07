@@ -1484,15 +1484,14 @@ void MainWindow::analyzeHeader()
     refreshContainerDetection();
     includeEdit->setText(inferUiIncludePath(headerPath));
 
-    if (sourcesEdit->text().trimmed().isEmpty() == true) {
-        const QFileInfo info(headerPath);
-        const QString base = QDir(info.absolutePath()).filePath(info.completeBaseName());
-        const QString source =
-            firstExisting({base + QStringLiteral(".cpp"), base + QStringLiteral(".cc"), base + QStringLiteral(".cxx")});
-        if (source.isEmpty() == false) {
-            sourcesEdit->setText(native(source));
-        }
+    const QString previousSourcePath = inferredSourcePath; // 保存上一次按头文件推断出的实现文件
+    const QString currentSourcePath = QDir::fromNativeSeparators(sourcesEdit->text().trimmed()); // 读取界面中的当前实现文件
+    const QString detectedSourcePath = inferSourcePath(headerPath); // 按当前头文件推断实现文件
+    // 当前为空或者仍是上一次的自动推断结果时, 用新头文件对应的实现文件替换
+    if (currentSourcePath.isEmpty() == true || currentSourcePath == previousSourcePath) {
+        sourcesEdit->setText(native(detectedSourcePath)); // 写入新推断出的实现文件
     }
+    inferredSourcePath = detectedSourcePath; // 记录本次推断结果, 供下次切换头文件判断
 
     appendLog(QStringLiteral("源码识别：类 %1，基类 %2，UI 包含路径 %3")
                   .arg(classEdit->text(), baseClassEdit->text(), includeEdit->text()));
@@ -1504,6 +1503,17 @@ QString MainWindow::inferUiIncludePath(const QString &headerPath) const
     // 因此默认只使用文件名, 使用方只需把 sdk/include 加入 INCLUDEPATH
     // 如果项目确实需要带目录的包含路径, 用户仍可在界面中手动覆盖
     return QFileInfo(headerPath).fileName();
+}
+
+// 按控件头文件推断同名实现文件, 依次尝试项目常用的 C++ 源文件后缀
+QString MainWindow::inferSourcePath(const QString &headerPath) const
+{
+    const QFileInfo headerFileInfo(headerPath); // 读取主头文件的信息
+    const QString sourcePathWithoutSuffix =
+        QDir(headerFileInfo.absolutePath()).filePath(headerFileInfo.completeBaseName()); // 拼出不含后缀的同名路径
+    return firstExisting({sourcePathWithoutSuffix + QStringLiteral(".cpp"),
+                          sourcePathWithoutSuffix + QStringLiteral(".cc"),
+                          sourcePathWithoutSuffix + QStringLiteral(".cxx")}); // 返回第一个真实存在的实现文件
 }
 
 QStringList MainWindow::sourceFiles() const
@@ -2511,6 +2521,8 @@ bool MainWindow::generateIntegrationPackage()
               "# 控件头文件已由 DLL 完成 moc, 不加入 HEADERS\n"
               "\n"
               "# 每个控件使用独立 SDK 变量, 运行库列表与复制命令紧跟配置段\n"
+              "# 使用 += 追加运行库, 避免多个 SDK 接入时互相覆盖\n"
+              "# 使用 FLUENT_COPIED_RUNTIME_DLLS 去重, 避免重复复制同一运行库\n"
            << sdkVariablePrefix << "_SDK = $$PWD/components/sdk/" << libraryBaseName
            << "\n"
               "INCLUDEPATH += $$"
@@ -2519,20 +2531,23 @@ bool MainWindow::generateIntegrationPackage()
               "CONFIG(debug, debug|release) {\n"
               "    LIBS += -L$$"
            << sdkVariablePrefix << "_SDK/lib -l" << libraryBaseName << "d\n"
-           << "    FLUENT_RUNTIME_DLLS = $$" << sdkVariablePrefix << "_SDK/bin/" << libraryBaseName
+           << "    FLUENT_RUNTIME_DLLS += $$" << sdkVariablePrefix << "_SDK/bin/" << libraryBaseName
            << "d.dll\n"
               "    FLUENT_RUNTIME_DEST = $$shell_path($$OUT_PWD/debug/)\n"
               "} else {\n"
               "    LIBS += -L$$"
            << sdkVariablePrefix << "_SDK/lib -l" << libraryBaseName << "\n"
-           << "    FLUENT_RUNTIME_DLLS = $$" << sdkVariablePrefix << "_SDK/bin/" << libraryBaseName
+           << "    FLUENT_RUNTIME_DLLS += $$" << sdkVariablePrefix << "_SDK/bin/" << libraryBaseName
            << ".dll\n"
               "    FLUENT_RUNTIME_DEST = $$shell_path($$OUT_PWD/release/)\n"
               "}\n"
               "!isEmpty(DESTDIR): FLUENT_RUNTIME_DEST = $$shell_path($$absolute_path($$DESTDIR, $$OUT_PWD))\n"
               "for(runtimeDll, FLUENT_RUNTIME_DLLS) {\n"
-              "    QMAKE_POST_LINK += $$QMAKE_COPY $$shell_quote($$shell_path($$runtimeDll)) \\\n"
-              "        $$shell_quote($$shell_path($$FLUENT_RUNTIME_DEST)) $$escape_expand(\\n\\t)\n"
+              "    !contains(FLUENT_COPIED_RUNTIME_DLLS, \"$$runtimeDll\") {\n"
+              "        FLUENT_COPIED_RUNTIME_DLLS += $$runtimeDll\n"
+              "        QMAKE_POST_LINK += $$QMAKE_COPY $$shell_quote($$shell_path($$runtimeDll)) \\\n"
+              "            $$shell_quote($$shell_path($$FLUENT_RUNTIME_DEST)) $$escape_expand(\\n\\t)\n"
+              "    }\n"
               "}\n";
     templateFile.close();
 

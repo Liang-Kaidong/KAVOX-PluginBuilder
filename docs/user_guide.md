@@ -26,7 +26,7 @@ MSVC 套件生成 `xxx.lib` / `xxxd.lib` 导入库；MinGW 套件生成 `libxxx.
 ## 2. 五分钟上手
 
 1. **套件** 页：点击“重新扫描”，确认列表中出现你的 Qt 6 套件。默认选中 MSVC 套件；没有 MSVC 时才会选 MinGW。
-2. **构建** 页 → 源文件：选择控件头文件（`.h`）。工具会自动识别控件类名、实现文件和是否为容器控件。
+2. **构建** 页 → 源文件：选择控件头文件（`.h`）。工具会自动识别控件类名、实现文件和是否为容器控件；更换头文件时会重新推断同名实现文件。
 3. 展开“插件属性”，核对基类、Designer 分组、DLL 文件名（留空则使用头文件名）。
 4. 如果套件是 MSVC 且“VS 安装目录”为空或探测失败，点击“浏览…”选择 Visual Studio 或便携 MSVC 的根目录（即包含 `VC\Tools\MSVC` 的那一层）。
 5. 在“导出 DLL 设置”中填写文件说明、版本、作者署名等信息（可留空，留空使用默认值）。
@@ -46,7 +46,7 @@ MSVC 套件生成 `xxx.lib` / `xxxd.lib` 导入库；MinGW 套件生成 `libxxx.
 |---|---|
 | 控件头文件 | 必填。头文件中需要包含标准的导出宏写法，见第 6 节 |
 | 识别类名 | 重新分析头文件，刷新类名、基类、容器识别结果 |
-| 实现文件 | 可选，多个文件用分号分隔。留空时自动查找与头文件同名的 `.cpp` |
+| 实现文件 | 可选，多个文件用分号分隔。留空或仍为上次自动推断结果时，按当前头文件自动查找同名 `.cpp/.cc/.cxx` |
 
 **插件属性**
 
@@ -146,7 +146,7 @@ FLUENTTABVIEW_SDK = $$PWD/components/sdk/fluenttabview
 FLUENTPAGESTACK_SDK = $$PWD/components/sdk/fluentpagestack
 ```
 
-模板使用 `CONFIG(debug, debug|release)` 选择库，用 `FLUENT_RUNTIME_DLLS` 指定当前配置下的运行 DLL，并在配置段之后用 `for(runtimeDll, FLUENT_RUNTIME_DLLS)` 追加复制命令。每追加一份模板都会生成对应的一条复制命令；路径使用 `shell_path` 和 `shell_quote`，命令之间使用 `$$escape_expand(\n\t)` 分隔。模板应放在 `DESTDIR` 设置之后；设置了 `DESTDIR` 时复制到该目录，否则使用构建目录的 `debug` 或 `release` 子目录。
+模板使用 `CONFIG(debug, debug|release)` 选择库，用 `FLUENT_RUNTIME_DLLS +=` 追加当前配置下的运行 DLL，并在配置段之后用 `for(runtimeDll, FLUENT_RUNTIME_DLLS)` 追加复制命令。循环内使用 `FLUENT_COPIED_RUNTIME_DLLS` 去重，多份模板追加到同一 `.pro` 时不会互相覆盖，也不会重复复制同一 DLL。路径使用 `shell_path` 和 `shell_quote`，命令之间使用 `$$escape_expand(\n\t)` 分隔。模板应放在 `DESTDIR` 设置之后；设置了 `DESTDIR` 时复制到该目录，否则使用构建目录的 `debug` 或 `release` 子目录。
 
 4. 代码中正常包含头文件并使用：
 

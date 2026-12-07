@@ -88,7 +88,7 @@ int main(int argumentCount, char *argumentValues[])
     QApplication application(argumentCount, argumentValues);
     QApplication::setApplicationName(QStringLiteral("KAVOXPluginBuilder"));
     QApplication::setApplicationDisplayName(QStringLiteral("KAVOX PluginBuilder"));
-    QApplication::setApplicationVersion(QStringLiteral("1.1.2"));
+    QApplication::setApplicationVersion(QStringLiteral("1.2.0"));
     QApplication::setOrganizationName(QStringLiteral("KAVOX"));
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/branding/vision-logo-64.png")));
 

@@ -140,6 +140,7 @@ private:
     bool queryKit(const QString &qmakePath, QtKit *kit) const;
     QString findMakeTool(const QtKit &kit) const;
     QString inferUiIncludePath(const QString &headerPath) const;
+    QString inferSourcePath(const QString &headerPath) const;
     QStringList sourceFiles() const;
     bool generatePluginProject(const QtKit &kit, QString *errorMessage);
     bool generateUniversalProjects(const QtKit &kit, QString *errorMessage);
@@ -237,6 +238,7 @@ private:
     // 无界面模式下等待构建完成的事件循环
     QEventLoop *waitLoop = nullptr;
     int headlessResult = 0;
+    QString inferredSourcePath; // 上次按头文件推断出的实现文件路径
     bool headlessMode = false;
 };
 

@@ -247,13 +247,14 @@ dumpbin /dependents fluenttabview.dll | grep -i designer              # 应无�
 
 两份手册位于 `sources/docs/`，通过 `resources.qrc` 的 `/docs` 前缀嵌入 EXE，关于页用内置窗口打开。修改后需要重新编译才会生效。`runtime/docs/` 下另有一份明文副本，供不启动程序时直接阅读，更新文档时请一并复制。
 
-## 13. 1.1.2 界面和 SDK 维护说明
+## 13. 1.2.0 界面和 SDK 维护说明
 
 - 文件系统路径在选择、自动识别、命令行赋值和手动编辑结束时调用 `QDir::toNativeSeparators`；不要改变 C++ include 路径或 qmake 路径。
 - 构建页底部五个按钮默认可点击。`setBusy()` 只在构建期间禁止操作；目录和外部程序入口自行检查前提并说明缺失项。
 - 普通按钮不使用蓝色焦点边框。`NoFocusRectStyle` 在 `main.cpp` 中拦截 `PE_FrameFocusRect`，键盘 Tab 导航和原有按钮外观保持不变。主按钮的蓝色填充保留，边框透明。
 - MSVC 工具卡片的路径输入框与浏览按钮使用独立 `QHBoxLayout`，间距设为 10px。
-- SDK 模板按控件基名隔离 SDK 根目录变量，在各自 `CONFIG` 段内设置 `FLUENT_RUNTIME_DLLS`，随后用 `for` 循环追加 `QMAKE_POST_LINK`。每份模板都会生成自己的复制命令，多份模板追加到同一 `.pro` 时不会互相覆盖。C++ 字符串中的 `\\n\\t` 输出为 qmake 的 `\n\t`，不能再多转义一层。路径转换后进行 shell 引号转义。
+- SDK 模板按控件基名隔离 SDK 根目录变量，在各自 `CONFIG` 段内用 `+=` 追加 `FLUENT_RUNTIME_DLLS`，随后用带 `FLUENT_COPIED_RUNTIME_DLLS` 去重的 `for` 循环追加 `QMAKE_POST_LINK`。多份模板追加到同一 `.pro` 时运行库列表不会互相覆盖，同一 DLL 也不会重复复制。C++ 字符串中的 `\\n\\t` 输出为 qmake 的 `\n\t`，不能再多转义一层。路径转换后进行 shell 引号转义。
+- 切换主头文件时会重新推断同名实现文件，只有当前实现文件为空或者仍是上一次自动推断结果时才覆盖，用户手动指定的实现文件保持不动。
 - 模板在 `DESTDIR` 配置之后追加；未配置时使用 `OUT_PWD/debug/` 或 `OUT_PWD/release/`。
 - 运行库资源脚本改为 `runtime.rc`，避免 MinGW qmake 把以 `lib` 开头的 `library_res.o` 当作链接库名称。
 - 两个真实控件必须在同一个消费方工程验证 Debug、Release，检查两个 DLL 均复制到程序目录，并验证带空格的 SDK 和输出目录。
