@@ -1891,6 +1891,12 @@ bool MainWindow::generatePluginProject(const QtKit &, QString *errorMessage)
         version = versionEdit->text().trimmed();
     }
     const bool asContainer = containerCheck->isChecked();
+    const bool designerFeatureGenerationIsNeeded =
+        asContainer == true && (designerFeatures.pageTitleIsAvailable == true ||
+                                designerFeatures.currentIndexIsAvailable == true ||
+                                designerFeatures.pageOrderIsAvailable == true ||
+                                designerFeatures.setTabTextIsAvailable == true ||
+                                designerFeatures.moveTabIsAvailable == true);
 
     // buildDirectory 由通用构建入口统一分配到"程序目录/temp"
     // 这里不能再次修改它, 否则控件库和 Designer 工程会落入不同的临时根目录
@@ -1945,8 +1951,14 @@ bool MainWindow::generatePluginProject(const QtKit &, QString *errorMessage)
                     "#include <QIcon>\n"
                     "#include <QPainter>\n"
                     "#include <QPixmap>\n"
-                    "#include <QObject>\n"
-                 << "#include \"" << cppString(headerFileName) << "\"\n\n";
+                    "#include <QObject>\n";
+    if (designerFeatureGenerationIsNeeded == true) {
+        sourceStream << "#include <QVariant>\n"
+                        "#include <QtDesigner/QDesignerFormWindowInterface>\n"
+                        "#include <QtDesigner/QDesignerPropertySheetExtension>\n"
+                        "#include <QtDesigner/QDesignerDynamicPropertySheetExtension>\n";
+    }
+    sourceStream << "#include \"" << cppString(headerFileName) << "\"\n\n";
 
     // 容器控件: 内联生成容器扩展与扩展工厂, 用户只需提供控件的 .h + .cpp
     if (asContainer == true) {
@@ -2023,13 +2035,30 @@ bool MainWindow::generatePluginProject(const QtKit &, QString *errorMessage)
                "        return pageIndex >= 0 && pageIndex < targetView->count();\n"
                "    }\n"
             << "    void remove(int pageIndex) override { " << removeCall
-            << " }\n\n"
-               "private:\n"
-               "    "
-            << className
-            << " *targetView = nullptr;\n"
-               "};\n\n"
-            << "class " << pluginClass
+            << " }\n";
+            if (designerFeatures.setTabTextIsAvailable == true) {
+                sourceStream << "\n"
+                                "    // 通用页标题转调: 仅当控件提供 setTabText 时生成\n"
+                                "    void setTabText(int pageIndex, const QString &newText)\n"
+                                "    {\n"
+                                "        targetView->setTabText(pageIndex, newText);\n"
+                                "    }\n";
+            }
+            if (designerFeatures.moveTabIsAvailable == true) {
+                sourceStream << "\n"
+                                "    // 通用页顺序转调: 仅当控件提供 moveTab 时生成\n"
+                                "    void moveTab(int fromIndex, int toIndex)\n"
+                                "    {\n"
+                                "        targetView->moveTab(fromIndex, toIndex);\n"
+                                "    }\n";
+            }
+            sourceStream << "\n"
+                            "private:\n"
+                            "    "
+                         << className
+                         << " *targetView = nullptr;\n"
+                            "};\n\n";
+            sourceStream << "class " << pluginClass
             << "Factory final : public QExtensionFactory\n"
                "{\n"
                "    Q_OBJECT\n"
@@ -2079,11 +2108,29 @@ bool MainWindow::generatePluginProject(const QtKit &, QString *errorMessage)
         << "(parentWidget);\n"
            "        createdWidget->setObjectName(QStringLiteral(\""
         << cppString(objectName)
-        << "\"));\n"
-           "        return createdWidget;\n"
-           "    }\n"
-           // name() 返回控件类名: Qt 文档规定它必须与 domXml() 的 <widget class="..."> 一致
-           "    QString name() const override { return QStringLiteral(\""
+        << "\"));\n";
+    if (designerFeatures.pageTitleIsAvailable == true) {
+        sourceStream << "        // 页标题变化后由包装层标记页面属性, 使 Designer 写入 ui 文件\n"
+                        "        connect(createdWidget, SIGNAL("
+                     << cppString(designerFeatures.pageTitleSignalName)
+                     << "(QString)), this, SLOT(currentPageTitleChanged(QString)));\n";
+    }
+    if (designerFeatures.currentIndexIsAvailable == true) {
+        sourceStream << "        // 当前索引变化后刷新属性面板并标记索引属性已修改\n"
+                        "        connect(createdWidget, SIGNAL("
+                     << cppString(designerFeatures.currentIndexSignalName)
+                     << "(int)), this, SLOT(currentPageChanged(int)));\n";
+    }
+    if (designerFeatures.pageOrderIsAvailable == true) {
+        sourceStream << "        // 页顺序变化后标记页顺序属性已修改\n"
+                        "        connect(createdWidget, SIGNAL("
+                     << cppString(designerFeatures.pageOrderSignalName)
+                     << "()), this, SLOT(currentPageOrderChanged()));\n";
+    }
+    sourceStream << "        return createdWidget;\n"
+                    "    }\n"
+                    // name() 返回控件类名: Qt 文档规定它必须与 domXml() 的 <widget class="..."> 一致
+                    "    QString name() const override { return QStringLiteral(\""
         << cppString(className)
         << "\"); }\n"
            "    QString group() const override { return QStringLiteral(\""
@@ -2137,15 +2184,28 @@ bool MainWindow::generatePluginProject(const QtKit &, QString *errorMessage)
     sourceStream << "    QString domXml() const override\n"
                     "    {\n";
     if (asContainer == true) {
+        QString containerProperties = QStringLiteral("  <property name=\"geometry\">\n"
+                                                     "   <rect><x>0</x><y>0</y><width>560</width><height>320</height></rect>\n"
+                                                     "  </property>\n");
+        if (designerFeatures.currentIndexIsAvailable == true) {
+            containerProperties += QStringLiteral("  <property name=\"currentIndex\">\n"
+                                                  "   <number>0</number>\n"
+                                                  "  </property>\n");
+        }
+        QString defaultPageXml = QStringLiteral("  <widget class=\"QWidget\" name=\"page\"/>\n");
+        if (designerFeatures.pageTitleIsAvailable == true) {
+            defaultPageXml = QStringLiteral("  <widget class=\"QWidget\" name=\"page\">\n"
+                                            "   <property name=\"windowTitle\">\n"
+                                            "    <string>Page</string>\n"
+                                            "   </property>\n"
+                                            "  </widget>\n");
+        }
         sourceStream << "        return QStringLiteral(\"<ui language=\\\"c++\\\">\\n\"\n"
                         "                              \" <widget class=\\\""
                      << cppString(className) << "\\\" name=\\\"" << cppString(objectName)
                      << "\\\">\\n\"\n"
-                        "                              \"  <property name=\\\"geometry\\\">\\n\"\n"
-                        "                              \"   "
-                        "<rect><x>0</x><y>0</y><width>560</width><height>320</height></rect>\\n\"\n"
-                        "                              \"  </property>\\n\"\n"
-                        "                              \"  <widget class=\\\"QWidget\\\" name=\\\"page\\\"/>\\n\"\n"
+                     << "                              \"" << cppString(containerProperties) << "\"\n"
+                     << "                              \"" << cppString(defaultPageXml) << "\"\n"
                         "                              \" </widget>\\n\"\n"
                         "                              \" <customwidgets>\\n\"\n"
                         "                              \"  <customwidget>\\n\"\n"
@@ -2168,9 +2228,115 @@ bool MainWindow::generatePluginProject(const QtKit &, QString *errorMessage)
                      << "\\\"/>\\n\"\n"
                         "                              \"</ui>\\n\");\n";
     }
-    sourceStream << "    }\n\n"
-                    "private:\n"
-                    "    bool pluginInitialized = false;\n"
+    sourceStream << "    }\n\n";
+    if (designerFeatureGenerationIsNeeded == true) {
+        sourceStream << "private slots:\n";
+        if (designerFeatures.pageTitleIsAvailable == true) {
+            sourceStream << "    // 页标题变化后同步写入页面属性, 让 Designer 持久化到 ui 文件\n"
+                            "    void currentPageTitleChanged(const QString &updatedTitle)\n"
+                            "    {\n"
+                            "        auto *targetView = qobject_cast<"
+                         << className
+                         << " *>(sender());\n"
+                            "        if (targetView == nullptr || targetView->currentIndex() < 0) {\n"
+                            "            return;\n"
+                            "        }\n"
+                            "        QWidget *currentPage = targetView->widget(targetView->currentIndex());\n"
+                            "        if (currentPage == nullptr) {\n"
+                            "            return;\n"
+                            "        }\n"
+                            "        currentPage->setWindowTitle(updatedTitle);\n"
+                            "        if (markDesignerPropertyChanged(currentPage, QStringLiteral(\""
+                         << cppString(designerFeatures.pageTitlePersistenceProperty)
+                         << "\"), updatedTitle) == false) {\n"
+                            "            currentPage->setProperty(\""
+                         << cppString(designerFeatures.pageTitleFallbackProperty)
+                         << "\", updatedTitle);\n"
+                            "            markDesignerPropertyChanged(currentPage, QStringLiteral(\""
+                         << cppString(designerFeatures.pageTitleFallbackProperty)
+                         << "\"), updatedTitle);\n"
+                            "        }\n"
+                            "    }\n\n";
+        }
+        if (designerFeatures.currentIndexIsAvailable == true) {
+            sourceStream << "    // 当前页变化后刷新属性面板, 并标记当前索引属性已修改\n"
+                            "    void currentPageChanged(int)\n"
+                            "    {\n"
+                            "        auto *targetView = qobject_cast<"
+                         << className
+                         << " *>(sender());\n"
+                            "        if (targetView == nullptr) {\n"
+                            "            return;\n"
+                            "        }\n"
+                            "        markDesignerPropertyChanged(targetView, QStringLiteral(\""
+                         << cppString(designerFeatures.currentIndexProperty)
+                         << "\"), targetView->currentIndex());\n"
+                            "        auto *formWindow = QDesignerFormWindowInterface::findFormWindow(targetView);\n"
+                            "        if (formWindow != nullptr) {\n"
+                            "            formWindow->emitSelectionChanged();\n"
+                            "        }\n"
+                            "    }\n\n";
+        }
+        if (designerFeatures.pageOrderIsAvailable == true) {
+            sourceStream << "    // 页面顺序变化后标记页顺序属性已修改\n"
+                            "    void currentPageOrderChanged()\n"
+                            "    {\n"
+                            "        auto *targetView = qobject_cast<"
+                         << className
+                         << " *>(sender());\n"
+                            "        if (targetView == nullptr) {\n"
+                            "            return;\n"
+                            "        }\n"
+                            "        const QVariant currentOrder = targetView->property(\""
+                         << cppString(designerFeatures.pageOrderProperty)
+                         << "\");\n"
+                            "        markDesignerPropertyChanged(targetView, QStringLiteral(\""
+                         << cppString(designerFeatures.pageOrderProperty)
+                         << "\"), currentOrder);\n"
+                            "    }\n\n";
+        }
+        sourceStream << "private:\n"
+                        "    // 把属性写入 Designer 属性表并标记为已修改, 使 uic 能把值保存到 ui 文件\n"
+                        "    static bool markDesignerPropertyChanged(QObject *targetObject,\n"
+                        "                                             const QString &propertyName,\n"
+                        "                                             const QVariant &propertyValue)\n"
+                        "    {\n"
+                        "        if (targetObject == nullptr) {\n"
+                        "            return false;\n"
+                        "        }\n"
+                        "        auto *formWindow = QDesignerFormWindowInterface::findFormWindow(targetObject);\n"
+                        "        if (formWindow == nullptr || formWindow->core() == nullptr) {\n"
+                        "            return false;\n"
+                        "        }\n"
+                        "        auto *extensionManager = formWindow->core()->extensionManager();\n"
+                        "        if (extensionManager == nullptr) {\n"
+                        "            return false;\n"
+                        "        }\n"
+                        "        auto *propertySheet =\n"
+                        "            qt_extension<QDesignerPropertySheetExtension *>(extensionManager, targetObject);\n"
+                        "        if (propertySheet == nullptr) {\n"
+                        "            return false;\n"
+                        "        }\n"
+                        "        int propertyIndex = propertySheet->indexOf(propertyName);\n"
+                        "        if (propertyIndex < 0) {\n"
+                        "            auto *dynamicSheet =\n"
+                        "                qt_extension<QDesignerDynamicPropertySheetExtension *>(extensionManager, targetObject);\n"
+                        "            if (dynamicSheet == nullptr || dynamicSheet->canAddDynamicProperty(propertyName) == false) {\n"
+                        "                return false;\n"
+                        "            }\n"
+                        "            propertyIndex = dynamicSheet->addDynamicProperty(propertyName, propertyValue);\n"
+                        "            if (propertyIndex < 0) {\n"
+                        "                return false;\n"
+                        "            }\n"
+                        "        }\n"
+                        "        propertySheet->setProperty(propertyIndex, propertyValue);\n"
+                        "        propertySheet->setChanged(propertyIndex, true);\n"
+                        "        return true;\n"
+                        "    }\n\n";
+    } else {
+        sourceStream << "private:\n";
+    }
+    sourceStream << "    bool pluginInitialized = false;\n"
                     "};\n\n"
                     "#include \"plugin.moc\"\n";
     pluginSource.close();
@@ -3615,6 +3781,107 @@ QString MainWindow::containerMethod(const QString &key) const
     return containerMethods.value(key, fallback);
 }
 
+bool MainWindow::containsMethodDeclaration(const QString &headerText, const QString &methodName)
+{
+    if (methodName.isEmpty() == true) {
+        return false;
+    }
+    const QRegularExpression methodPattern(QStringLiteral("\\b") + QRegularExpression::escape(methodName) +
+                                           QStringLiteral("\\s*\\("));
+    return headerText.contains(methodPattern);
+}
+
+bool MainWindow::containsPropertyDeclaration(const QString &headerText, const QString &propertyName,
+                                             const QString &typePattern)
+{
+    if (propertyName.isEmpty() == true) {
+        return false;
+    }
+    QString effectiveTypePattern = typePattern;
+    if (typePattern.isEmpty() == true) {
+        effectiveTypePattern = QStringLiteral("[A-Za-z_][A-Za-z0-9_:<>,\\*\\s]*");
+    }
+    const QRegularExpression propertyPattern(QStringLiteral("Q_PROPERTY\\s*\\(\\s*(?:") + effectiveTypePattern +
+                                             QStringLiteral(")\\s+") + QRegularExpression::escape(propertyName) +
+                                             QStringLiteral("\\b"));
+    return headerText.contains(propertyPattern);
+}
+
+QString MainWindow::extractPropertyNotifySignal(const QString &headerText, const QString &propertyName)
+{
+    if (propertyName.isEmpty() == true) {
+        return QString();
+    }
+    const QRegularExpression propertyPattern(QStringLiteral("Q_PROPERTY\\s*\\(([^)]*)\\)"));
+    QRegularExpressionMatchIterator matchIterator = propertyPattern.globalMatch(headerText);
+    while (matchIterator.hasNext() == true) {
+        const QRegularExpressionMatch propertyMatch = matchIterator.next();
+        const QString declaration = propertyMatch.captured(1);
+        const QRegularExpression namePattern(QStringLiteral("\\b") + QRegularExpression::escape(propertyName) +
+                                             QStringLiteral("\\b"));
+        if (declaration.contains(namePattern) == false) {
+            continue;
+        }
+        const QRegularExpression notifyPattern(QStringLiteral("\\bNOTIFY\\s+([A-Za-z_][A-Za-z0-9_]*)"));
+        const QRegularExpressionMatch notifyMatch = notifyPattern.match(declaration);
+        if (notifyMatch.hasMatch() == true) {
+            return notifyMatch.captured(1);
+        }
+    }
+    return QString();
+}
+
+void MainWindow::refreshDesignerFeatureDetection(const QString &headerText)
+{
+    // 每次分析先清空, 避免头文件切换后残留上一控件的能力标记
+    designerFeatures = DesignerFeatureMetadata();
+
+    // 页标题属性按 KAVOX 约定识别, 名称取自 Q_PROPERTY, 不依赖具体控件类名
+    const QStringList pageTitleCandidates{QStringLiteral("pageTitle"), QStringLiteral("tabText"),
+                                          QStringLiteral("currentPageTitle")};
+    for (const QString &candidate : pageTitleCandidates) {
+        if (containsPropertyDeclaration(headerText, candidate, QStringLiteral("QString")) == false) {
+            continue;
+        }
+        const QString signalName = extractPropertyNotifySignal(headerText, candidate);
+        if (signalName.isEmpty() == true) {
+            continue;
+        }
+        designerFeatures.pageTitleIsAvailable = true;
+        designerFeatures.pageTitleSignalName = signalName;
+        break;
+    }
+
+    // 当前索引持久化依赖 int 类型的 currentIndex 属性及其 NOTIFY 信号
+    if (containsPropertyDeclaration(headerText, QStringLiteral("currentIndex"), QStringLiteral("int")) == true) {
+        const QString signalName = extractPropertyNotifySignal(headerText, QStringLiteral("currentIndex"));
+        if (signalName.isEmpty() == false) {
+            designerFeatures.currentIndexIsAvailable = true;
+            designerFeatures.currentIndexSignalName = signalName;
+        }
+    }
+
+    // 页顺序持久化依赖页顺序属性及其 NOTIFY 信号, 名称按 KAVOX 约定识别
+    const QStringList pageOrderCandidates{QStringLiteral("pageOrder"), QStringLiteral("tabOrder")};
+    for (const QString &candidate : pageOrderCandidates) {
+        if (containsPropertyDeclaration(headerText, candidate) == false) {
+            continue;
+        }
+        const QString signalName = extractPropertyNotifySignal(headerText, candidate);
+        if (signalName.isEmpty() == true) {
+            continue;
+        }
+        designerFeatures.pageOrderIsAvailable = true;
+        designerFeatures.pageOrderProperty = candidate;
+        designerFeatures.pageOrderSignalName = signalName;
+        break;
+    }
+
+    // 容器扩展方法按方法名识别, 只有在控件真实提供时才生成转调代码
+    designerFeatures.setTabTextIsAvailable = containsMethodDeclaration(headerText, QStringLiteral("setTabText"));
+    designerFeatures.moveTabIsAvailable = containsMethodDeclaration(headerText, QStringLiteral("moveTab"));
+}
+
 void MainWindow::refreshContainerDetection()
 {
     containerMethods.clear();
@@ -3654,6 +3921,10 @@ void MainWindow::refreshContainerDetection()
             }
         }
     }
+
+    // 设计器能力与容器方法一起刷新, 保证重新选择头文件后不会保留旧能力
+    refreshDesignerFeatureDetection(code);
+
     // 每次重新分析都同步自动识别结果, 避免普通 QWidget 沿用初始勾选状态后
     // 被错误地生成为容器插件命令行的强制 container 选项会在分析后再次覆盖
     containerCheck->setChecked(isContainerWidget());
@@ -3662,6 +3933,34 @@ void MainWindow::refreshContainerDetection()
     } else {
         appendLog(QStringLiteral("容器接口识别：%1").arg(QStringLiteral("否")));
     }
+
+    // 日志明确列出可用的设计器增强能力, 方便确认 KAVOX 是否识别到控件约定
+    QString pageTitleState = QStringLiteral("否");
+    if (designerFeatures.pageTitleIsAvailable == true) {
+        pageTitleState = QStringLiteral("是");
+    }
+    QString currentIndexState = QStringLiteral("否");
+    if (designerFeatures.currentIndexIsAvailable == true) {
+        currentIndexState = QStringLiteral("是");
+    }
+    QString pageOrderState = QStringLiteral("否");
+    if (designerFeatures.pageOrderIsAvailable == true) {
+        pageOrderState = QStringLiteral("是");
+    }
+    QString setTabTextState = QStringLiteral("否");
+    if (designerFeatures.setTabTextIsAvailable == true) {
+        setTabTextState = QStringLiteral("是");
+    }
+    QString moveTabState = QStringLiteral("否");
+    if (designerFeatures.moveTabIsAvailable == true) {
+        moveTabState = QStringLiteral("是");
+    }
+    appendLog(QStringLiteral("设计器能力识别: 页标题=%1, 当前索引=%2, 页顺序=%3, setTabText=%4, moveTab=%5")
+                  .arg(pageTitleState)
+                  .arg(currentIndexState)
+                  .arg(pageOrderState)
+                  .arg(setTabTextState)
+                  .arg(moveTabState));
 }
 
 // ---------------- 命令行 / 无界面构建 ----------------

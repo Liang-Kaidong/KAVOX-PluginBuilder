@@ -55,6 +55,27 @@ struct QtKit
     QString msvcPath;                              // MSVC 需要追加到 PATH 的目录列表
 };
 
+// 设计器能力元数据: 由控件头文件中的属性, 信号和方法推断得到
+struct DesignerFeatureMetadata
+{
+    bool pageTitleIsAvailable = false;             // 控件是否暴露当前页标题属性
+    QString pageTitleSignalName;                   // 当前页标题变化信号名
+    QString pageTitleTypeSignature = QStringLiteral("QString"); // 当前页标题信号的 Qt 签名类型
+    QString pageTitlePersistenceProperty = QStringLiteral("windowTitle"); // 页面标题持久化属性名
+    QString pageTitleFallbackProperty = QStringLiteral("kavoxPageTitle"); // 页面标题动态属性兜底名
+
+    bool currentIndexIsAvailable = false;          // 控件是否暴露当前索引属性
+    QString currentIndexSignalName;                // 当前索引变化信号名
+    QString currentIndexProperty = QStringLiteral("currentIndex"); // 当前索引属性名
+
+    bool pageOrderIsAvailable = false;             // 控件是否暴露页面顺序属性
+    QString pageOrderSignalName;                   // 页面顺序变化信号名
+    QString pageOrderProperty = QStringLiteral("pageOrder"); // 页面顺序属性名
+
+    bool setTabTextIsAvailable = false;            // 控件是否暴露按索引设置标签文字的方法
+    bool moveTabIsAvailable = false;              // 控件是否暴露移动标签顺序的方法
+};
+
 class MainWindow final : public QMainWindow
 {
     Q_OBJECT
@@ -176,6 +197,13 @@ private:
     QString containerMethod(const QString &key) const;
     void refreshContainerDetection();
 
+    // 设计器能力识别: 识别页标题, 当前索引, 页顺序及相关方法
+    void refreshDesignerFeatureDetection(const QString &headerText);
+    static bool containsMethodDeclaration(const QString &headerText, const QString &methodName);
+    static bool containsPropertyDeclaration(const QString &headerText, const QString &propertyName,
+                                            const QString &typePattern = QString());
+    static QString extractPropertyNotifySignal(const QString &headerText, const QString &propertyName);
+
     // 命令行参数应用到界面字段
     void applyHeadlessOptions(const QVariantMap &options);
 
@@ -235,6 +263,8 @@ private:
 
     // 容器扩展需要调用的方法名(按控件约定推断)
     QHash<QString, QString> containerMethods;
+    // 设计器包装代码需要生成的能力(按控件属性, 信号和方法推断)
+    DesignerFeatureMetadata designerFeatures;
     // 无界面模式下等待构建完成的事件循环
     QEventLoop *waitLoop = nullptr;
     int headlessResult = 0;

@@ -4,210 +4,86 @@
   <img src="resources/vision-logo-128.png" alt="KAVOX PluginBuilder" width="96">
 </p>
 
-KAVOX PluginBuilder 是一款面向 Windows 和 Qt 6 的自定义控件插件构建工具。它可以读取现有的 Qt Widgets 控件源码，生成 Qt Designer 插件包装代码，并完成编译、安装和 SDK 打包。
+KAVOX PluginBuilder 是面向 Windows 与 Qt 6 的 Qt Widgets 控件插件构建工具。它读取现有控件源码，生成 Qt Designer / Qt Creator 插件包装代码，并完成编译、安装与 SDK 打包。
 
-控件源码不需要包含 Designer 插件类。项目包装、版本资源、容器扩展和接入模板均由工具生成。
+当前版本：**2.0.0**
 
-当前版本：**1.2.0**
-
-SDK 接入模板按控件独立生成配置段，多份模板可追加到同一 `.pro`，运行库列表使用追加与去重，并处理空格路径与自定义 `DESTDIR`。切换主头文件时会重新推断同名实现文件，用户手动指定的实现文件保持不动。
-
-## 界面预览
-
-![KAVOX PluginBuilder 构建插件界面](screenshots/c337d63419efe0688f9a668a34e5f3c5.png)
+控件源码不需要包含 Designer 插件类。项目包装、版本资源、容器扩展、设计器能力适配和接入模板均由工具生成。
 
 ## 主要功能
 
-- 自动扫描本机可用的 Qt 6 MSVC 和 MinGW 套件。
-- 从头文件识别控件类、基类、导出宏和对应实现文件。
-- 生成并编译 Qt Designer / Qt Creator 设计器插件。
-- 分别生成 Release 和 Debug 运行库，避免普通程序依赖 Qt Designer 模块。
-- 为 MSVC 生成 `.lib`，为 MinGW 生成 `.a` 导入库。
-- 自动生成包含头文件、库文件、DLL 和接入模板的 SDK。
-- 识别常见多页面容器接口，生成 Designer 容器扩展。
+- 自动扫描 Qt 6 MSVC 与 MinGW 套件。
+- 从头文件识别控件类名、基类、导出宏和实现文件。
+- 生成并编译 Designer 插件 DLL。
+- 分别生成 Release 与 Debug 运行库, 避免普通程序依赖 Qt Designer 模块。
+- 为 MSVC 生成 `.lib`, 为 MinGW 生成 `.a` 导入库。
+- 生成包含头文件、库文件、DLL、插件和接入模板的 SDK。
+- 自动识别多页面容器接口并生成 `QDesignerContainerExtension`。
+- 从 `Q_PROPERTY`, `NOTIFY` 信号和方法名识别设计器能力, 按能力生成页标题、当前索引和页顺序持久化包装代码。
 - 支持填写文件版本、产品名称、作者和版权等 Windows 版本信息。
-- 数字签名尚未支持，界面和命令行会明确说明。
-- 支持安装、导入和管理 Qt Designer 插件。
-- 提供无界面命令行模式，便于脚本和自动化构建。
+- 支持安装、导入、列表查看和删除已安装 Designer 插件。
+- 数字签名尚未支持, 界面和命令行会明确说明。
 
-## 构建产物
+## 2.0.0 设计器能力
 
-一次完整构建会生成三类 DLL：
+2.0.0 起, 生成器不再按具体控件类名特判。以下能力由头文件自动识别：
 
-| 文件 | 用途 |
-| --- | --- |
-| `xxx_designerplugin.dll` | 供 Qt Designer 或 Qt Creator 设计器加载的插件 |
-| `xxx.dll` | 普通 Qt 项目使用的 Release 运行库 |
-| `xxxd.dll` | 普通 Qt 项目使用的 Debug 运行库 |
+| 能力 | 识别规则 | 生成内容 |
+|---|---|---|
+| 页标题 | `QString pageTitle` / `tabText` / `currentPageTitle` 属性及其 `NOTIFY` 信号 | 把当前页标题写入页面 `windowTitle`, 必要时写入 `kavoxPageTitle` 动态属性 |
+| 当前索引 | `int currentIndex` 属性及其 `NOTIFY` 信号 | 当前页变化后刷新属性面板并标记索引已修改 |
+| 页顺序 | `pageOrder` / `tabOrder` 属性及其 `NOTIFY` 信号 | 标记页顺序属性已修改 |
+| 标签文字接口 | `setTabText(int, const QString &)` | 容器扩展生成同名转调方法 |
+| 移动页签接口 | `moveTab(int, int)` | 容器扩展生成同名转调方法 |
 
-设计器插件与运行库相互分离。使用控件的普通程序只需要链接运行库，不需要携带 `Qt6Designer`。
+控件不提供某项能力时, KAVOX 会跳过对应包装代码, 普通控件不受影响。
 
-生成目录示例：
+## 快速开始
+
+1. 打开“套件”页, 点击“重新扫描”。
+2. 在“构建”页选择控件头文件 `.h`。
+3. 展开“插件属性”, 核对类名、基类、Designer 分组、包含路径和 DLL 名。
+4. MSVC 套件需要确认“VS 安装目录”可用。
+5. 填写 DLL 信息后点击“构建插件”。
+6. 构建完成后重启 Designer 或 Qt Creator。
+
+命令行示例：
+
+```bash
+KAVOXPluginBuilder.exe --headless \
+  --header "D:/Projects/Qt_Projects/PluginSource/fluenttabview/fluenttabview.h" \
+  --sources "D:/Projects/Qt_Projects/PluginSource/fluenttabview/fluenttabview.cpp" \
+  --msvc-root "D:/Development/Environment/MSVC" \
+  --author "Kaydon" --plugin-version 2.0.0 --no-install
+```
+
+## 源码与文档
 
 ```text
-output/<DLL名称>/<套件标识>/
-├─ xxx.dll
-├─ xxxd.dll
-├─ xxx.lib / libxxx.a
-├─ xxxd.lib / libxxxd.a
-├─ xxx_designerplugin.dll
-└─ sdk/
-   ├─ include/
-   ├─ lib/
-   ├─ bin/
-   ├─ designer/
-   ├─ integration_template.txt
-   └─ build_info.txt
+sources/
+├─ src/                 主程序源码
+├─ docs/                用户手册、维护手册、更新日志
+├─ resources/           图标与内嵌文档资源
+├─ screenshots/         界面截图
+└─ KAVOXPluginBuilder.pro
+
+runtime/
+├─ KAVOXPluginBuilder.exe
+├─ docs/                与内嵌资源同步的明文手册
+└─ output/              构建产物
 ```
 
-## 系统要求
+详细使用方式见 `docs/user_guide.md`。维护与二次开发见 `docs/maintainer_guide.md`。
 
-- Windows 10 或 Windows 11
-- Qt 6，包含 Qt Widgets 和 Qt Designer 开发组件
-- qmake
-- 以下任一 C++ 工具链：
-  - Visual Studio / MSVC
-  - Qt MinGW
+技术白皮书以 `docs/KAVOX PluginBuilder 技术白皮书.docx` 为准, 已同步到 2.0.0, 包含最新文字、表格和配图。旧 PDF 已归档为 `docs/KAVOX PluginBuilder 技术白皮书_v1.2.0_归档.pdf`, 不作为当前版本使用。
 
-生成的插件必须与目标 Designer 使用相同的 Qt 版本、编译器和处理器架构。MinGW 插件不能加载到 MSVC 构建的 Designer 中，反之亦然。
+## 构建工具本体
 
-## 从源码构建
+维护手册推荐使用 Qt 6.12.1 MinGW 构建 KAVOXPluginBuilder 本体：
 
-### MinGW
-
-在 Qt MinGW 命令行中执行：
-
-```powershell
-mkdir build
-cd build
-qmake ..\KAVOXPluginBuilder.pro CONFIG+=release
-mingw32-make -j4
+```bash
+export PATH="/d/Qt6/Tools/mingw1510_64/bin:/d/Qt6/6.12.1/mingw_64/bin:$PATH"
+qmake KAVOXPluginBuilder.pro -o Makefile
+mingw32-make -f Makefile.Release -j8
+cp release/KAVOXPluginBuilder.exe ../runtime/
 ```
-
-### MSVC
-
-在配置好 MSVC 环境的 Qt 命令行中执行：
-
-```powershell
-mkdir build
-cd build
-qmake ..\KAVOXPluginBuilder.pro CONFIG+=release
-nmake
-```
-
-如果已经安装 Qt Creator，也可以直接打开 `KAVOXPluginBuilder.pro`，选择合适的 Desktop Kit 后构建。
-
-## 快速使用
-
-1. 打开“套件”页面并重新扫描，确认目标 Qt 6 套件已被识别。
-2. 在“构建”页面选择自定义控件的头文件。工具会自动分析类名、基类和实现文件。
-3. 检查 Designer 分组、DLL 名称、版本信息及容器设置。
-4. 点击“构建插件”。构建成功后，插件可以自动安装到对应套件的 `plugins/designer` 目录。
-5. 重启 Qt Designer 或 Qt Creator，在控件面板中找到新控件。
-
-详细说明见：
-
-- [用户手册](docs/user_guide.md)
-- [维护手册](docs/maintainer_guide.md)
-- [更新日志](docs/changelog.md)
-
-## 控件源码要求
-
-控件需要继承 `QWidget` 或其派生类，并提供标准 Qt 导出宏。例如：
-
-```cpp
-#include <QtCore/QtGlobal>
-#include <QWidget>
-
-#if defined(EXAMPLEWIDGET_LIBRARY)
-#  define EXAMPLEWIDGET_EXPORT Q_DECL_EXPORT
-#else
-#  define EXAMPLEWIDGET_EXPORT Q_DECL_IMPORT
-#endif
-
-class EXAMPLEWIDGET_EXPORT ExampleWidget : public QWidget
-{
-    Q_OBJECT
-
-public:
-    explicit ExampleWidget(QWidget *parent = nullptr);
-};
-```
-
-当前还需要注意：
-
-- 源码路径和输出路径不要包含中文字符。
-- 控件使用方必须采用与生成 SDK 相匹配的 Qt 版本、编译器和架构。
-- 多页面容器只有在提供完整的页面增删、查询和切换接口时才会自动启用容器扩展。
-
-## 命令行模式
-
-基本用法：
-
-```powershell
-KAVOXPluginBuilder.exe --headless --header <头文件> [选项]
-```
-
-示例：
-
-```powershell
-KAVOXPluginBuilder.exe `
-  --headless `
-  --header "C:\path\to\examplewidget.h" `
-  --sources "C:\path\to\examplewidget.cpp" `
-  --kit "msvc2022" `
-  --author "Kaydon" `
-  --no-install
-```
-
-查看全部选项：
-
-```powershell
-KAVOXPluginBuilder.exe --help
-```
-
-无界面构建的退出码：
-
-| 退出码 | 含义 |
-| ---: | --- |
-| `0` | 构建成功 |
-| `1` | 构建失败 |
-| `2` | 参数错误或安装失败 |
-| `3` | 未找到可用套件 |
-
-## 项目结构
-
-```text
-KAVOXPluginBuilder/
-├─ src/                         程序源码
-├─ resources/                   图标和 Qt 资源
-├─ docs/                        用户、维护与版本文档
-├─ KAVOXPluginBuilder.pro       qmake 工程文件
-├─ LICENSE                      Apache License 2.0
-└─ NOTICE                       项目署名和第三方说明
-```
-
-## 已知限制
-
-- 目前仅支持 Windows。
-- 目前使用 qmake 生成构建工程。
-- 仅支持 Qt 6 套件。
-- Designer 插件与目标 Designer 必须保持二进制兼容。
-- 头文件分析基于常见 C++ 声明形式，复杂宏或非常规类声明可能需要手动填写识别结果。
-
-## 许可证
-
-除下述品牌素材外，本仓库中的源代码和文档采用 [Apache License 2.0](LICENSE) 发布。
-
-Copyright (c) 2026 Kaydon
-
-`resources/vision-logo*` 是 KAVOX PluginBuilder 的项目标志。可以随未经修改的官方版本一同分发，但不得用于冒充官方版本或标识派生产品。
-
-使用 KAVOX PluginBuilder 生成的代码和工程文件，不会仅因使用本工具生成而归 Kaydon 所有。用户提供的源码及其生成结果的相关权利归各自权利人所有。
-
-Qt 及其他第三方组件适用各自的许可证。本项目的 Apache License 2.0 不替代任何第三方许可证。其他署名信息见 [NOTICE](NOTICE)。
-
-## 作者
-
-Kaydon — 项目设计与开发
-
